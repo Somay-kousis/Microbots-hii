@@ -39,11 +39,11 @@
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .end p { margin-top:24px; }
   .foot { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:22px clamp(20px,4vw,56px); border-top:1px solid #d6d8d3; font-size:14px; color:var(--soft); }
-  h1 { text-wrap:balance; font-size:clamp(34px,4.3vw,62px); line-height:1.02; }
-  p { margin-top:20px; font-size:19px; line-height:1.45; color:var(--soft); max-width:34ch; }
+  h1 { text-wrap:balance; font-size:clamp(46px,6.4vw,108px); line-height:.96; letter-spacing:-.01em; }
+  p { margin-top:20px; font-size:19px; line-height:1.45; color:var(--soft); max-width:34ch; text-wrap:pretty; }
   form { margin-top:28px; display:flex; gap:8px; flex-wrap:wrap; pointer-events:auto; }
   input, button { font:inherit; font-size:16px; height:48px; border-radius:6px; border:1px solid var(--ink); }
-  input { padding:0 14px; width:min(260px,100%); background:transparent; color:var(--ink); }
+  input { padding:0 14px; width:min(260px,100%); background:var(--paper); color:var(--ink); }
   button { padding:0 20px; background:var(--ink); color:var(--paper); cursor:pointer; }
   input:focus-visible, button:focus-visible { outline:3px solid #0f8f8c; outline-offset:2px; }
   output { display:block; margin-top:10px; font-size:15px; min-height:20px; }
@@ -60,6 +60,7 @@
   .card p { margin-top:8px; font-size:15px; line-height:1.4; max-width:none; }
   /* Small print: the details, for the few who read on */
   p.fine { margin-top:12px; font-size:14px; line-height:1.5; color:#7a8186; max-width:44ch; }
+  .hero .copy p.fine { margin-top:18px; margin-left:-10px; padding:8px 10px; border-radius:4px; background:rgba(236,237,234,.86); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }   /* stays readable when the robots are behind it */
   .start { padding:clamp(64px,10vh,120px) clamp(20px,4vw,56px); border-top:1px solid #d6d8d3; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:clamp(24px,4vw,64px); align-items:center; }
   .start img { width:100%; height:auto; display:block; }
   @media (max-width:799px) { .start { grid-template-columns:1fr; } }
@@ -109,13 +110,13 @@
     <div class="gap"></div>
     <h1>Fire your furniture</h1>
     <p>Small robots that become whatever you ask.</p>
-    <p class="fine">Everything you own got frozen into one shape at a factory. Microbots are thousands of small robots that never freeze. Ask for a chair, then a desk, then a bed, and it's the same robots every time. We're writing the software first.</p>
     <form>
       <input type="email" name="email" required maxlength="254" placeholder="you@email.com" aria-label="Email">
       <input class="trap" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
       <button>Join the waitlist</button>
     </form>
     <output aria-live="polite"></output>
+    <p class="fine">Everything you own got frozen into one shape at a factory. Microbots are thousands of small robots that never freeze. Ask for a chair, then a desk, then a bed, and it's the same robots every time. We're writing the software first.</p>
   </div>
   <div class="copy two">
     <h2>Point. They change their minds.</h2>
@@ -405,6 +406,7 @@ function resize() {
   const { clientWidth:w, clientHeight:h } = canvas;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
+  camera.lookAt(0, .2 + Math.min(1, Math.max(0, (860 - h) / 260)) * .9, 0);   // short screens: floor lower, under the words
   camera.updateProjectionMatrix();
   const narrow = w < 800;
   hero.position.set(narrow ? .6 : Math.min(3.6, camera.aspect * 2.2), narrow ? -.7 : .9, 0);
