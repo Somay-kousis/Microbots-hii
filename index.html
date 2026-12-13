@@ -35,7 +35,8 @@
   @media (max-width:640px) { .topbar nav a:not(.join) { display:none; } }
   /* Closing: the name, one line, the waitlist again */
   .end { padding:clamp(80px,14vh,160px) clamp(20px,4vw,56px) clamp(56px,10vh,110px); border-top:1px solid #d6d8d3; }
-  .end .mark { font-family:Syne,"Hanken Grotesk",sans-serif; text-transform:uppercase; font-weight:400; font-size:clamp(54px,14.5vw,230px); line-height:.9; letter-spacing:-.01em; }
+  #word { display:block; position:static; opacity:1; width:100%; height:clamp(140px,22vw,380px); }   /* not the full-screen 3D canvas rule */
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .end p { margin-top:24px; }
   .foot { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:22px clamp(20px,4vw,56px); border-top:1px solid #d6d8d3; font-size:14px; color:var(--soft); }
   h1 { text-wrap:balance; font-size:clamp(34px,4.3vw,62px); line-height:1.02; }
@@ -153,7 +154,8 @@
 </section>
 
 <section class="end" id="join">
-  <div class="mark" aria-hidden="true">Microbots</div>
+  <h2 class="sr">Microbots</h2>
+  <canvas id="word" aria-hidden="true"></canvas>
   <p>Own one thing. Make it everything.</p>
   <form>
     <input type="email" name="email" required maxlength="254" placeholder="you@email.com" aria-label="Email">
@@ -737,6 +739,80 @@ renderer.setAnimationLoop(() => {
   swarm.instanceMatrix.needsUpdate = true;
   renderer.render(scene, camera);
 });
+
+// ---- The closing wordmark: MICROBOTS spelled in robots, which fly in and pack the letters as it scrolls into view ----
+{
+  const wc = document.getElementById('word');
+  const wr = new THREE.WebGLRenderer({ canvas:wc, antialias:true, alpha:true });
+  wr.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  const ws = new THREE.Scene();
+  ws.environment = new THREE.PMREMGenerator(wr).fromScene(new RoomEnvironment(), 0.04).texture;
+  const wcam = new THREE.PerspectiveCamera(22, 1, .1, 400);
+  const wk = new THREE.DirectionalLight(0xffffff, 2.2); wk.position.set(-6, 10, 14); ws.add(wk);
+  const wrim = new THREE.DirectionalLight(0xdfeaff, 1.4); wrim.position.set(8, 3, -10); ws.add(wrim);
+  const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
+  let ws2 = 11; const wrnd = () => (ws2 = ws2 * 16807 % 2147483647) / 2147483647;
+  const arc = (cx, cy, r, a0, a1, n = 14) => Array.from({ length:n + 1 }, (_, i) => { const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180; return V(cx + Math.cos(a) * r, cy + Math.sin(a) * r); });
+  const H = 4, letters = {
+    M: [[V(0,0), V(0,H), V(1.6,1.3), V(3.2,H), V(3.2,0)]],
+    I: [[V(0,0), V(0,H)]],
+    C: [arc(2,2,2,50,310,18)],
+    R: [[V(0,0), V(0,H), V(1.7,H), ...arc(1.7,3,1,90,-90,10).slice(1), V(0,2)], [V(1.2,2), V(2.8,0)]],
+    O: [arc(2,2,2,0,360,22)],
+    B: [[V(0,0), V(0,H), V(1.6,H), ...arc(1.6,3.05,.95,90,-90,9).slice(1), V(0,2.1)], [V(1.7,2.1), ...arc(1.7,1.05,1.05,90,-90,9).slice(1), V(0,0)]],
+    T: [[V(0,H), V(3,H)], [V(1.5,H), V(1.5,0)]],
+    S: [[...arc(1.5,3,1,10,270,12), ...arc(1.5,1,1,90,-170,12).slice(1)]],
+  }, widths = { M:3.2, I:0, C:3.6, R:2.8, O:4, B:2.75, T:3, S:2.6 }, gap = 1.15;
+  let x = 0; const placed = [];
+  for (const ch of 'MICROBOTS') { placed.push([ch, x]); x += widths[ch] + gap; }
+  const total = x - gap, bots2 = [];
+  for (const [ch, ox] of placed) for (const stroke of letters[ch]) {
+    const pts = stroke.map(p => V(p.x + ox - total / 2, p.y - H / 2, 0));
+    for (let i = 0; i < pts.length - 1; i++) {                       // robots lying across the stroke, packed like hatching
+      const a = pts[i], b = pts[i + 1], d = b.clone().sub(a), L = d.length(); d.normalize();
+      const across = V(-d.y, d.x, 0).applyAxisAngle(V(0, 0, 1), .35);
+      for (let t = .1; t < L; t += .2) bots2.push({ to:a.clone().addScaledVector(d, t).add(V(0, 0, (wrnd() - .5) * .2)), dir:across.clone(), s:.95 / 3.48 * (.92 + wrnd() * .16) });
+    }
+  }
+  for (let k = 0; k < 80; k++) { const a = wrnd() * 6.28; bots2.push({ to:V((wrnd() - .5) * total * 1.05, -H / 2 - .7 - wrnd() * 2, (wrnd() - .5) * 2), dir:V(Math.cos(a), Math.sin(a) * .4, wrnd() - .5).normalize(), s:.16 * (.8 + wrnd() * .4), loose:true }); }
+  const Yw = V(0, 1, 0);
+  for (const b of bots2) {
+    b.from = V((wrnd() - .5) * total * 1.3, -H / 2 - 6 - wrnd() * 5, (wrnd() - .5) * 6);
+    b.qTo = new THREE.Quaternion().setFromUnitVectors(Yw, b.dir);
+    b.qFrom = new THREE.Quaternion().setFromEuler(new THREE.Euler(wrnd() * 6, wrnd() * 6, wrnd() * 6));
+    b.delay = (b.to.x / total + .5) * .45 + wrnd() * .15;             // left to right, a little loose
+  }
+  const wm = new THREE.InstancedMesh(unit(6), skin, bots2.length);
+  wm.instanceMatrix.setUsage(THREE.DynamicDrawUsage); wm.frustumCulled = false; ws.add(wm);
+  const wd = new THREE.Object3D(), qa = new THREE.Quaternion();
+  const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  function wsize() {
+    const w = wc.clientWidth, h = wc.clientHeight; if (!w) return;
+    wr.setSize(w, h, false); wcam.aspect = w / h;
+    const half = (total * 1.06) / 2, dist = half / Math.tan(wcam.fov * Math.PI / 360) / wcam.aspect;
+    wcam.position.set(0, -.6, Math.max(dist, (H + 4) / 2 / Math.tan(wcam.fov * Math.PI / 360))); wcam.lookAt(0, -.4, 0);
+    wcam.updateProjectionMatrix();
+  }
+  new ResizeObserver(wsize).observe(wc); wsize();
+  let shownW = 0;
+  wr.setAnimationLoop(() => {
+    const r = wc.getBoundingClientRect();
+    if (r.bottom < 0 || r.top > innerHeight) return;                  // off screen: nothing to draw
+    const want = quiet ? 1 : Math.min(1, Math.max(0, (innerHeight * .95 - r.top) / (innerHeight * .6)));
+    shownW += (want - shownW) * .08;
+    const t = performance.now() / 1000;
+    bots2.forEach((b, i) => {
+      const q = ease((shownW * 1.6 - b.delay) / .55), lift = Math.sin(Math.PI * q);
+      wd.position.lerpVectors(b.from, b.to, q);
+      wd.position.y += lift * 1.4 + (b.loose ? Math.sin(t * 1.3 + i) * .05 : 0);
+      wd.quaternion.slerpQuaternions(b.qFrom, b.qTo, q);
+      wd.scale.setScalar(b.s);
+      wd.updateMatrix(); wm.setMatrixAt(i, wd.matrix);
+    });
+    wm.instanceMatrix.needsUpdate = true;
+    wr.render(ws, wcam);
+  });
+}
 </script>
 </body>
 </html>
