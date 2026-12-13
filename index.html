@@ -29,9 +29,6 @@
   input:focus-visible, button:focus-visible { outline:3px solid #0f8f8c; outline-offset:2px; }
   output { display:block; margin-top:10px; font-size:15px; min-height:20px; }
   .trap { position:absolute; left:-9999px; }
-  .picks { position:absolute; left:0; right:0; top:clamp(20px,4vw,56px); display:flex; opacity:0; pointer-events:none; }   /* above the floor, where they can be read */
-  .picks span { flex:1; text-align:center; font-size:17px; color:var(--soft); opacity:.45; transition:opacity .4s, color .4s; }
-  .picks span.on { opacity:1; color:var(--ink); }
   footer { position:absolute; right:20px; bottom:14px; font-size:13px; color:var(--soft); background:var(--paper); padding:4px 8px; border-radius:4px; }
   /* Loading screen. CSS only, so it keeps moving while the 3D library downloads. */
   #loader { position:fixed; inset:0; z-index:10; background:#000; transition:opacity .8s ease; }
@@ -63,7 +60,7 @@
 </div>
 <main class="story">
 <div class="hero">
-  <canvas aria-label="One small robot above a floor of many. They rise toward your cursor, then build a tower, an arch or a dome depending on where you point."></canvas>
+  <canvas aria-label="One small robot above a floor of many. They rise toward your cursor, then rebuild into a different shape for each part of the screen you point at."></canvas>
   <div class="copy">
     <div class="name">Microbots</div>
     <h1>Small robots that link up and take shape</h1>
@@ -76,10 +73,9 @@
     <output aria-live="polite"></output>
   </div>
   <div class="copy two">
-    <h2>Point at a shape and they build it</h2>
-    <p>Move across the screen to pick a tower, an arch or a dome. A preview of the software. The robots aren't real yet.</p>
+    <h2>Move your cursor and they build something new</h2>
+    <p>Every part of the screen is a different shape. A preview of the software. The robots aren't real yet.</p>
   </div>
-  <div class="picks" aria-hidden="true"><span class="on">Tower</span><span>Arch</span><span>Dome</span></div>
   <footer>Inspired by Big Hero 6</footer>
 </div>
 </main>
@@ -249,6 +245,26 @@ const domeSlots = honey((s, h) => {                 // a dome with an open eye a
   return new THREE.Vector3(Math.cos(a) * Math.cos(e) * R, Math.sin(e) * R * 1.15, Math.sin(a) * Math.cos(e) * R);
 }, 20, 10);
 
+// More shapes. revolve: a honeycomb skin round the y axis. tube: a honeycomb tube along a path in the x-y plane.
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const revolve = (r, y, twist = 0) => (s, h) => { const a = s * 2 * Math.PI + h * twist, rr = r(h); return V3(Math.cos(a) * rr, y(h), Math.sin(a) * rr); };
+function tube(path, rad) {
+  const pa = new THREE.Vector3(), pb = new THREE.Vector3();
+  return (s, h) => {
+    pa.copy(path(Math.max(0, h - .002))); pb.copy(path(Math.min(1, h + .002)));
+    const tx = pb.x - pa.x, ty = pb.y - pa.y, l = Math.hypot(tx, ty) || 1, ph = s * 2 * Math.PI, r = rad(h);
+    return path(h).add(V3(-ty / l * Math.cos(ph) * r, tx / l * Math.cos(ph) * r, Math.sin(ph) * r));
+  };
+}
+const spireSlots = honey(revolve(h => .35 + 2 * (1 - h) ** 1.3, h => h * 7.2, 1.4), 14, 14);
+const vaseSlots = honey(revolve(h => 1.1 + 1.9 * h * h - .5 * Math.sin(Math.PI * h), h => h * 5.2, .6), 16, 12);
+const treeSlots = honey(revolve(h => h < .55 ? .75 : .75 + 2.5 * ((h - .55) / .45) ** 1.4,
+                                h => h < .55 ? h / .55 * 4.2 : 4.2 + (h - .55) / .45 * 1.1, .8), 12, 16);
+const lanternSlots = honey(revolve(h => 2.5 * Math.cos((h * 1.55 - .75) * Math.PI / 2),
+                                   h => 3.4 + 2.6 * Math.sin((h * 1.55 - .75) * Math.PI / 2), .5), 18, 10);
+const ringSlots = honey(tube(h => V3(2.6 * Math.cos(2 * Math.PI * h - Math.PI / 2), 3.15 + 2.6 * Math.sin(2 * Math.PI * h - Math.PI / 2), 0), () => .55), 8, 24);
+const humpSlots = honey(tube(h => V3(-3 + 6 * h, 2.5 * Math.sin(2 * Math.PI * h) ** 2 + .1, 0), h => .45 + .3 * Math.cos(4 * Math.PI * h) ** 2), 8, 24);
+
 const tower = { x:0, scale:1 };
 const spin = new THREE.Quaternion(), place = new THREE.Vector3(), aimed = new THREE.Quaternion();
 const ease = v => { const u = Math.min(1, Math.max(0, v)); return u * u * (3 - 2 * u); };
@@ -283,8 +299,9 @@ resize();
 bots.map((b, i) => [Math.hypot(b.x - tower.x, b.z), b]).sort((p, q) => p[0] - q[0]).slice(0, links.length)
   .forEach(([, b], i) => b.link = links[i]);
 const builders = bots.filter(b => b.link).sort((p, q) => p.link.when - q.link.when);
-const shapes = [builders.map(b => b.link), archSlots, domeSlots];
-builders.forEach((b, k) => b.m = { k, to:0, t0:-9, pos:new THREE.Vector3(), quat:new THREE.Quaternion(), size:0, delay:Math.random() * .45 });
+const shapes = [builders.map(b => b.link), archSlots, domeSlots, spireSlots, ringSlots, vaseSlots, treeSlots, lanternSlots, humpSlots];
+const GRID = [8, 4, 7, 1, 0, 2, 5, 6, 3];        // which shape each of the nine screen regions builds; the tower sits in the middle
+builders.forEach((b, k) => b.m = { k, to:0, t0:-9, pos:new THREE.Vector3(), quat:new THREE.Quaternion(), size:0, delay:Math.random() * .3 });
 let shapeNow = 0, wantShape = 0, wantSince = 0, lastMove = -9, nextAuto = 0;
 addEventListener('pointermove', () => lastMove = performance.now() / 1000);
 addEventListener('pointerdown', e => {          // a tap on a phone picks the region too
@@ -292,8 +309,7 @@ addEventListener('pointerdown', e => {          // a tap on a phone picks the re
   pointer.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
   lastMove = performance.now() / 1000;
 });
-const pickEls = [...document.querySelectorAll('.picks span')], picks = document.querySelector('.picks');
-const MORPH = 1.1;
+const MORPH = .8;
 // Where robot b sits in shape n, written into dummy. Robots a shape has no edge for wait on the floor.
 function poseIn(b, n) {
   const sl = shapes[n][b.m.k];
@@ -338,22 +354,21 @@ renderer.setAnimationLoop(() => {
   first.style.visibility = shown > .18 ? 'hidden' : 'visible';
   second.style.opacity = ease((shown - .2) / .2);
   const picking = ease((shown - .62) / .1);      // once the tower stands, pointing picks the shape
-  picks.style.opacity = picking;
   const now = performance.now() / 1000;
   if (picking > .5) {
-    const region = pointer.x < -1/3 ? 0 : pointer.x < 1/3 ? 1 : 2;
-    if (now - lastMove > 5) { if (now > nextAuto) { wantShape = (shapeNow + 1) % 3; wantSince = now - 1; nextAuto = now + 4.5; } }
+    const cell = v => v < -1/3 ? 0 : v < 1/3 ? 1 : 2;
+    const region = GRID[(2 - cell(pointer.y)) * 3 + cell(pointer.x)];
+    if (now - lastMove > 5) { if (now > nextAuto) { wantShape = (shapeNow + 1 + Math.floor(Math.random() * 8)) % 9; wantSince = now - 1; nextAuto = now + 4; } }
     else if (region !== wantShape) { wantShape = region; wantSince = now; }
   } else { wantShape = 0; wantSince = now - 1; nextAuto = now + 3; }   // the tower holds a moment before anything changes
-  if (wantShape !== shapeNow && now - wantSince > .25) {      // a short pause, so the edge between regions doesn't flicker
+  if (wantShape !== shapeNow && now - wantSince > .2) {      // a short pause, so the edge between regions doesn't flicker
     for (const b of builders) {
       poseMorph(b, now);
       b.m.pos.copy(dummy.position); b.m.quat.copy(dummy.quaternion); b.m.size = dummy.scale.x;
       b.m.to = wantShape; b.m.t0 = now + b.m.delay;
     }
     shapeNow = wantShape;
-    nextAuto = Math.max(nextAuto, now + 4.5);
-    pickEls.forEach((el, n) => el.classList.toggle('on', n === shapeNow));
+    nextAuto = Math.max(nextAuto, now + 4);
   }
   spin.setFromAxisAngle(Y, t*.12 + shown*1.6);
 
