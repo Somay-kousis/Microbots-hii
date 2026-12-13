@@ -15,6 +15,8 @@
   .hero { position:sticky; top:0; height:100svh; min-height:620px; overflow:hidden; }
   canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:pan-y; opacity:0; transition:opacity .8s; }
   canvas.on { opacity:1; }
+  /* Coloured pencil sits under the robots, which draw on a see-through canvas on top: pencil first, bold line over it */
+  #pencil { pointer-events:none; opacity:0; transition:opacity .7s ease; }
   .copy { position:relative; padding:clamp(20px,4vw,56px); max-width:640px; pointer-events:none; }
   .two { position:absolute; left:0; top:max(96px,22vh); opacity:0; }
   @media (max-width:799px) { .two { top:6vh; } }
@@ -61,7 +63,8 @@
 </div>
 <main class="story">
 <div class="hero">
-  <canvas aria-label="One small robot above a floor of many. They rise toward your cursor, then rebuild into a different shape for each part of the screen you point at."></canvas>
+  <canvas id="pencil" aria-hidden="true"></canvas>
+  <canvas id="robots" aria-label="One small robot above a floor of many. They rise toward your cursor, then rebuild into a different shape for each part of the screen you point at."></canvas>
   <div class="copy">
     <div class="name">Microbots</div>
     <h1>Small robots that link up and take shape</h1>
@@ -128,7 +131,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
-const canvas = document.querySelector('canvas');
+const canvas = document.getElementById('robots');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 const scene = new THREE.Scene();
@@ -309,7 +312,7 @@ addEventListener('pointermove', e => {
 });
 document.addEventListener('pointerleave', () => pointing = false);
 
-scene.background = new THREE.Color(0xecedea);
+// no scene background: the page's paper shows through, with the pencil drawing on it
 
 function resize() {
   const { clientWidth:w, clientHeight:h } = canvas;
@@ -322,9 +325,74 @@ function resize() {
   hero.userData.home = hero.position.clone();
   tower.x = narrow ? 0 : Math.min(3.2, camera.aspect * 2);
   tower.scale = narrow ? .52 : 1;
+  sheetSize = '';                                 // drawings follow the new layout
 }
 new ResizeObserver(resize).observe(canvas);
+
+// ---- Coloured pencil (the comic idea): soft hatching drawn under the robots, one drawing per shape ----
+const pencil = document.getElementById('pencil');
+let pk = pencil.getContext('2d');
+let seedP = 7; const prnd = () => (seedP = seedP * 16807 % 2147483647) / 2147483647;
+const toScreen = (x, y, z) => { const v = new THREE.Vector3(x, y, z).project(camera); return [(v.x + 1) / 2 * pencil.clientWidth, (1 - v.y) / 2 * pencil.clientHeight]; };
+// Many short, thin, see-through strokes in one direction, in a few related colours. No outlines.
+function hatch(inside, box, palette, { n = 600, angle = -.9, len = [6, 15], width = [.8, 1.6], alpha = [.3, .62], spread = .35 } = {}) {
+  pk.lineCap = 'round';
+  for (let m = 0, tries = 0; m < n && tries < n * 6; tries++) {
+    const x = box[0] + prnd() * (box[2] - box[0]), y = box[1] + prnd() * (box[3] - box[1]);
+    if (!inside(x, y)) continue;
+    m++;
+    const a = angle + (prnd() - .5) * spread, l = len[0] + prnd() * (len[1] - len[0]);
+    pk.strokeStyle = palette[Math.floor(prnd() * palette.length)];
+    pk.globalAlpha = alpha[0] + prnd() * (alpha[1] - alpha[0]);
+    pk.lineWidth = width[0] + prnd() * (width[1] - width[0]);
+    pk.beginPath(); pk.moveTo(x - Math.cos(a) * l / 2, y - Math.sin(a) * l / 2);
+    pk.quadraticCurveTo(x + (prnd() - .5) * 1.5, y + (prnd() - .5) * 1.5, x + Math.cos(a) * l / 2, y + Math.sin(a) * l / 2); pk.stroke();
+  }
+  pk.globalAlpha = 1;
+}
+const blob = (cx, cy, rx, ry) => (x, y) => { const dx = (x - cx) / rx, dy = (y - cy) / ry, a = Math.atan2(dy, dx); return dx * dx + dy * dy < (1 + .18 * Math.sin(a * 5 + cx)) ** 2; };
+const around = (cx, cy, rx, ry) => [cx - rx * 1.25, cy - ry * 1.25, cx + rx * 1.25, cy + ry * 1.25];
+const drawings = {
+  6() {                                   // the tree: brown in the trunk, clumps of green and teal round the canopy, grass at its foot
+    const S = tower.scale, X = tower.x, at = (x, y) => toScreen(X + x * S, FLOOR + y * S, 0);
+    const [bx, by] = at(0, 0), [, ty] = at(0, 3.6), [rx] = at(.95, 0), w = rx - bx;
+    hatch((x, y) => Math.abs(x - bx) < w * .7 && y < by && y > ty, [bx - w, ty, bx + w, by], ['#5e3f26', '#7d5636', '#3f2a1a', '#6b5f55'], { n:2600, angle:-1.5, len:[6, 16], spread:.2, alpha:[.4, .75] });
+    const [cx, cy] = at(0, 4.7), [ex] = at(2.9, 4.7), R = ex - cx;
+    for (let c = 0; c < 34; c++) {
+      const a = prnd() * Math.PI * 2, d = Math.sqrt(prnd()), px = cx + Math.cos(a) * R * .98 * d, py = cy + Math.sin(a) * R * .55 * d, r = R * (.18 + prnd() * .14);
+      hatch(blob(px, py, r * 1.2, r), around(px, py, r * 1.2, r), c % 3 ? ['#8cc03c', '#5fa338', '#b5d24e', '#3f8f44'] : ['#1f7a6e', '#2e8f78', '#165e63', '#4f9a3a'],
+            { n:760, angle:-.7 + (prnd() - .5) * .6, len:[5, 13], spread:.5, alpha:[.4, .75] });
+    }
+    hatch(blob(bx, by, w * 3.2, w * .5), around(bx, by, w * 3.2, w * .5), ['#7fb83c', '#a7cc4a', '#c4d95a', '#4f9a3a'], { n:900, angle:-1.45, len:[5, 14], spread:.6 });
+  },
+};
+const sheets = {}; let sheetSize = '', shownSheet = -1;
+function drawSheets() {                   // each drawing is made once per screen size, so showing one later costs nothing
+  const dpr = Math.min(devicePixelRatio, 1.5), size = pencil.clientWidth + 'x' + pencil.clientHeight;
+  if (size === sheetSize || !pencil.clientWidth) return;
+  sheetSize = size; shownSheet = -1;
+  pencil.width = pencil.clientWidth * dpr; pencil.height = pencil.clientHeight * dpr;
+  for (const n of Object.keys(drawings)) {
+    const sheet = sheets[n] ||= document.createElement('canvas');
+    sheet.width = pencil.width; sheet.height = pencil.height;
+    const real = pk; seedP = 7 + +n;
+    pk = sheet.getContext('2d'); pk.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawings[n]();
+    pk.globalCompositeOperation = 'destination-out';                     // paper grain: lift tiny specks of pigment
+    for (let m = 0; m < 9000; m++) { pk.globalAlpha = .3; pk.fillRect(prnd() * pencil.clientWidth, prnd() * pencil.clientHeight, 1, 1); }
+    pk.globalCompositeOperation = 'source-over'; pk.globalAlpha = 1;
+    pk = real;
+  }
+}
+function drawPencil(n) {
+  drawSheets();
+  if (shownSheet === n) return;
+  shownSheet = n;
+  pk.setTransform(1, 0, 0, 1, 0, 0); pk.clearRect(0, 0, pencil.width, pencil.height); pk.drawImage(sheets[n], 0, 0);
+}
+let changedAt = -9;
 resize();
+drawSheets();                                     // behind the loading screen
 // The floor robots nearest the tower build it, lowest links first.
 bots.map((b, i) => [Math.hypot(b.x - tower.x, b.z), b]).sort((p, q) => p[0] - q[0]).slice(0, links.length)
   .forEach(([, b], i) => b.link = links[i]);
@@ -395,6 +463,9 @@ renderer.setAnimationLoop(() => {
   water.material.opacity = parted * .8; water.position.x = tower.x; water.scale.x = tower.scale;
   const picking = ease((s3 - .62) / .1) * (1 - ease((shown - .66) / .03));      // once the tower stands, pointing picks the shape
   const now = performance.now() / 1000;
+  const drawn = picking > .5 && drawings[shapeNow] && now - changedAt > MORPH + .5;   // colour it in once the robots have settled
+  if (drawn) drawPencil(shapeNow);
+  pencil.style.opacity = drawn ? 1 : 0;
   if (picking > .5) {
     const cell = v => v < -1/3 ? 0 : v < 1/3 ? 1 : 2;
     const region = GRID[(2 - cell(pointer.y)) * 3 + cell(pointer.x)];
@@ -407,7 +478,7 @@ renderer.setAnimationLoop(() => {
       b.m.pos.copy(dummy.position); b.m.quat.copy(dummy.quaternion); b.m.size = dummy.scale.x;
       b.m.to = wantShape; b.m.t0 = now + b.m.delay;
     }
-    shapeNow = wantShape;
+    shapeNow = wantShape; changedAt = now;
     nextAuto = Math.max(nextAuto, now + 4);
   }
   spin.setFromAxisAngle(Y, t*.12 + s3*1.6);
