@@ -352,7 +352,108 @@ function hatch(inside, box, palette, { n = 600, angle = -.9, len = [6, 15], widt
 }
 const blob = (cx, cy, rx, ry) => (x, y) => { const dx = (x - cx) / rx, dy = (y - cy) / ry, a = Math.atan2(dy, dx); return dx * dx + dy * dy < (1 + .18 * Math.sin(a * 5 + cx)) ** 2; };
 const around = (cx, cy, rx, ry) => [cx - rx * 1.25, cy - ry * 1.25, cx + rx * 1.25, cy + ry * 1.25];
+const inPoly = poly => (x, y) => { let c = false; for (let a = 0, b = poly.length - 1; a < poly.length; b = a++) { const [xa, ya] = poly[a], [xb, yb] = poly[b]; if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) c = !c; } return c; };
+const boxOf = poly => [Math.min(...poly.map(p => p[0])), Math.min(...poly.map(p => p[1])), Math.max(...poly.map(p => p[0])), Math.max(...poly.map(p => p[1]))];
+const fill = (poly, palette, o) => hatch(inPoly(poly), boxOf(poly), palette, o);
+const spot = (x, y, r, palette, o = {}) => hatch(blob(x, y, r * 1.1, r), around(x, y, r * 1.1, r), palette, { n:Math.round(r * r * 1.6), ...o });
+const at = (x, y, z = 0) => toScreen(tower.x + x * tower.scale, FLOOR + y * tower.scale, z * tower.scale);
+const range = (a, b, n) => Array.from({ length:n + 1 }, (_, i) => a + (b - a) * i / n);
+// The outline of a shape that turns round the y axis: right side up, left side down.
+const silhouette = (r, y0, y1, n = 24) => [...range(y0, y1, n).map(y => at(r(y), y)), ...range(y1, y0, n).map(y => at(-r(y), y))];
+const line = (pts, colour, w = 1.6, passes = 3) => { pk.lineCap = pk.lineJoin = 'round'; for (let k = 0; k < passes; k++) { pk.strokeStyle = colour; pk.globalAlpha = .35 + prnd() * .25; pk.lineWidth = w * (.7 + prnd() * .5); pk.beginPath(); pts.forEach(([x, y], i) => { const jx = x + (prnd() - .5) * 1.6, jy = y + (prnd() - .5) * 1.6; i ? pk.lineTo(jx, jy) : pk.moveTo(jx, jy); }); pk.stroke(); } pk.globalAlpha = 1; };
+const GRASS = ['#7fb83c', '#a7cc4a', '#c4d95a', '#4f9a3a'], LEAF = ['#8cc03c', '#5fa338', '#b5d24e', '#3f8f44'], TEAL = ['#1f7a6e', '#2e8f78', '#165e63', '#4f9a3a'];
+const WATER = ['#5aa9d6', '#7cc4e4', '#3f8fc0', '#8fd3d6', '#2f7fae'];
+function grassAt(x, y, w) { const [gx, gy] = at(x, y), [ex] = at(x + w, y); spot(gx, gy, Math.max(8, ex - gx), GRASS, { angle:-1.45, spread:.6, n:Math.round((ex - gx) * 9) }); }
 const drawings = {
+  0() {                                   // the tower becomes a lighthouse: red bands, a lamp, a beam, the sea at its foot
+    const r = y => 2.4 * (1 - .3 * Math.sin(Math.PI * Math.min(y / 6.6, 1)));
+    fill(silhouette(r, 0, 6.6), ['#f3efe6', '#e9e3d6'], { n:1600, angle:-1.4, alpha:[.25, .45] });
+    for (const [a, b] of [[.4, 1.5], [2.6, 3.7], [4.8, 5.6]]) fill(silhouette(r, a, b), ['#d9473b', '#e8644a', '#b8352f'], { n:3200, angle:-1.4, alpha:[.5, .8] });
+    const [lx, ly] = at(0, 6.15), [ex] = at(.9, 6.15), lr = ex - lx;
+    spot(lx, ly, lr, ['#ffcf3a', '#ffb21c', '#ffe38a'], { alpha:[.45, .8] });
+    fill([[lx, ly - lr * .4], at(6.5, 7.4), at(6.5, 5.2), [lx, ly + lr * .4]], ['#ffe38a', '#fff1b8', '#ffd66b'], { n:2600, angle:.12, len:[10, 26], alpha:[.25, .45] });
+    const [sx, sy] = at(0, 0), [, ry] = at(0, 0, 3.2), [rx] = at(3.6, 0);
+    fill([[sx - (rx - sx) * .7, sy - 10], [sx + (rx - sx) * .7, sy - 10], [sx + (rx - sx) * .75, ry], [sx - (rx - sx) * .75, ry]], WATER, { n:3600, angle:.04, len:[10, 26], spread:.2 });
+  },
+  1() {                                   // the arch becomes a garden gate: a sandy path through it, bushes and flowers at its feet
+    const [ax, ay] = at(-3.1, 0), [bx, by] = at(3.1, 0), [, fy] = at(0, 0, 3);
+    fill([[ax + (bx - ax) * .3, ay], [ax + (bx - ax) * .7, by], [bx + (bx - ax) * .05, fy], [ax - (bx - ax) * .05, fy]], ['#e3c38f', '#d4ad72', '#efd8ad', '#c9a066'], { n:2600, angle:-.1, alpha:[.3, .55] });
+    for (let k = 0; k < 26; k++) { const th = Math.PI * (.08 + .84 * k / 25), [vx, vy] = at(3.1 * Math.cos(th) + (prnd() - .5) * .4, 3.1 * Math.sin(th) + .1 + (prnd() - .5) * .4), u = at(.32, 0)[0] - at(0, 0)[0];
+      spot(vx, vy, u, k % 3 ? LEAF : [['#ff5aa5', '#e83f7f'], ['#ffd23a', '#ffb21c']][k % 2], { angle:-.6, alpha:[.5, .85] }); }
+    for (const side of [-1, 1]) {
+      const [cx, cy] = at(side * 2.5, 1.1), [ex] = at(side * 2.5 + 1.1, 1.1), R = Math.abs(ex - cx);
+      for (let c = 0; c < 6; c++) spot(cx + (prnd() - .5) * R * 1.6, cy + (prnd() - .5) * R * .8, R * (.35 + prnd() * .25), c % 2 ? LEAF : TEAL, { angle:-.7, alpha:[.4, .72] });
+      for (let f = 0; f < 9; f++) spot(cx + (prnd() - .5) * R * 1.8, cy + (prnd() - .3) * R * .9, R * .09, [['#ff5aa5', '#e83f7f'], ['#ffd23a', '#ffb21c'], ['#ffffff', '#f2e9ff']][f % 3], { n:60, alpha:[.6, .9] });
+    }
+  },
+  2() {                                   // the dome becomes a greenhouse: pale glass, plants and pots inside
+    const R = 3.1, r = y => R * Math.cos(Math.asin(Math.min(1, y / (R * 1.15))));
+    fill(silhouette(r, 0, R * 1.12), ['#b9dde4', '#a6d2db', '#cfe8ec'], { n:5200, angle:-1.1, alpha:[.28, .5] });
+    for (let c = 0; c < 9; c++) {
+      const x = -2.2 + c * .55, h = .6 + prnd() * 1.4, [px, py] = at(x, h), [qx] = at(x + .5, h), pr = Math.abs(qx - px);
+      spot(px, py, pr * (.8 + prnd() * .4), c % 3 ? LEAF : TEAL, { angle:-.8, alpha:[.45, .75] });
+      const [, gy] = at(x, 0); fill([[px - pr * .45, gy - pr * .9], [px + pr * .45, gy - pr * .9], [px + pr * .32, gy], [px - pr * .32, gy]], ['#c8693a', '#b45a30', '#d98250'], { n:180, angle:-1.5, alpha:[.45, .75] });
+      line([[px, gy - pr * .9], [px, py]], '#4f8a3a', 1.4);
+    }
+  },
+  3() {                                   // the spire becomes a rocket: a red nose, a round window, fire and smoke underneath
+    const r = y => .35 + 2 * (1 - y / 7.2) ** 1.3;
+    fill(silhouette(r, 5.4, 7.2), ['#d9473b', '#e8644a', '#b8352f'], { n:1400, angle:-1.3, alpha:[.45, .75] });
+    fill(silhouette(r, 0, 5.4), ['#f1ede4', '#e4ded2', '#d5d9de'], { n:2200, angle:-1.3, alpha:[.22, .4] });
+    const [wx, wy] = at(0, 4.2), [ex] = at(.42, 4.2); spot(wx, wy, ex - wx, ['#5aa9d6', '#3f8fc0', '#9fd6ef'], { alpha:[.5, .85] });
+    const [fx, fy] = at(0, 0), [gx] = at(1.8, 0), fr = gx - fx;
+    for (let c = 0; c < 12; c++) { const [sx2, sy2] = at((prnd() - .5) * 4.6, .4 + prnd() * 1.1); spot(sx2, sy2, fr * (.3 + prnd() * .25), ['#b9bcbf', '#d3d5d6', '#9fa3a7'], { angle:-.4, alpha:[.3, .55] }); }
+    spot(fx, fy - fr * .15, fr * .6, ['#ffb21c', '#ff8a3d', '#ffd23a', '#e8644a'], { angle:-1.5, spread:.8, alpha:[.5, .85] });
+  },
+  4() {                                   // the ring becomes a Ferris wheel: spokes, little cabins, two legs to the ground
+    const C = 3.15, R = 2.6, [cx, cy] = at(0, C);
+    for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2; line([[cx, cy], at(Math.cos(a) * R, C + Math.sin(a) * R)], '#8a7f74', 1.2, 2); }
+    for (const side of [-1, 1]) line([[cx, cy], at(side * 2.3, 0)], '#6b5f55', 2.2, 3);
+    const colours = [['#d9473b', '#e8644a'], ['#3f8fc0', '#5aa9d6'], ['#ffb21c', '#ffd23a'], ['#2fbf71', '#58a05a'], ['#ff5aa5', '#e83f7f'], ['#8a5ad6', '#a67be8']];
+    for (let k = 0; k < 12; k++) { const a = k / 12 * Math.PI * 2, [px, py] = at(Math.cos(a) * (R + .9), C + Math.sin(a) * (R + .9) - .3), [qx] = at(.32, 0), [ox] = at(0, 0); spot(px, py, (qx - ox), colours[k % 6], { angle:-1.2, alpha:[.5, .85] }); }
+    spot(cx, cy, (at(.35, 0)[0] - at(0, 0)[0]), ['#6b5f55', '#8a7f74'], { alpha:[.5, .8] });
+  },
+  5() {                                   // the vase holds flowers: stems up out of the top, round heads in many colours, a blue glaze
+    const r = y => 1.1 + 1.9 * (y / 5.2) ** 2 - .5 * Math.sin(Math.PI * y / 5.2);
+    fill(silhouette(r, .1, 5.1), ['#4f7fc4', '#6f9ad6', '#3a68ad', '#9db8e3'], { n:2600, angle:-1.2, alpha:[.22, .42] });
+    const heads = [['#ff5aa5', '#e83f7f'], ['#ffd23a', '#ffb21c'], ['#d9473b', '#e8644a'], ['#8a5ad6', '#a67be8'], ['#ffffff', '#f6eedd'], ['#ff8a3d', '#ffb21c']];
+    for (let k = 0; k < 11; k++) {
+      const x0 = (prnd() - .5) * 3.2, x1 = x0 * 1.5 + (prnd() - .5) * 1.2, y1 = 5.7 + prnd() * 1.3;
+      line([at(x0, 5), at((x0 + x1) / 2 + (prnd() - .5) * .5, (5 + y1) / 2), at(x1, y1)], '#4f9a3a', 1.6);
+      const [hx, hy] = at(x1, y1), hr = at(.55, 0)[0] - at(0, 0)[0];
+      spot(hx, hy, hr * (.8 + prnd() * .5), heads[k % heads.length], { angle:prnd() * 3, spread:1.2, alpha:[.5, .85] });
+      spot(hx, hy, hr * .25, ['#7a5a2b', '#5e3f26'], { alpha:[.6, .9] });
+    }
+  },
+  7() {                                   // the lantern becomes a hot-air balloon: coloured panels, ropes, a wicker basket
+    const R = 2.5, C = 3.4, rr = y => { const s = Math.max(-1, Math.min(1, (y - C) / 2.6)); return R * Math.cos(Math.asin(s)); };
+    const panels = [['#d9473b', '#e8644a'], ['#ffd23a', '#ffb21c'], ['#3f8fc0', '#5aa9d6'], ['#ffffff', '#f6eedd']];
+    for (let k = 0; k < 8; k++) {
+      const f0 = -1 + k / 4, f1 = -1 + (k + 1) / 4, ys = range(1.05, 5.9, 18);
+      fill([...ys.map(y => at(rr(y) * f0, y)), ...ys.reverse().map(y => at(rr(y) * f1, y))], panels[k % 4], { n:900, angle:-1.45, spread:.25, alpha:[.35, .65] });
+    }
+    for (const x of [-1, -.35, .35, 1]) line([at(x * 1.1, 1.05), at(x * .45, .55)], '#7a6a58', 1.1, 2);
+    fill([at(-.6, .55), at(.6, .55), at(.5, 0), at(-.5, 0)], ['#a6743f', '#8a5a2b', '#c08a52'], { n:500, angle:-.2, alpha:[.5, .8] });
+  },
+  8() {                                   // the double arch becomes green hills with sheep grazing
+    const ys = range(-3.6, 3.6, 40);
+    fill([...ys.map(x => at(x, (2.5 * Math.sin(2 * Math.PI * (x + 3) / 6) ** 2 + .7) * (1 - (Math.abs(x) / 3.6) ** 6), -.6)), at(3.6, 0, -.6), at(-3.6, 0, -.6)], [...GRASS, '#5fa338'], { n:9000, angle:-.25, alpha:[.4, .7] });
+    for (const [x, z] of [[-1.6, 1.2], [-.6, 1.8], [.9, 1.5], [1.8, .9], [0, 2.3]]) {
+      const [sx, sy] = at(x, .25, z), u = at(.45, 0)[0] - at(0, 0)[0];
+      spot(sx, sy, u, ['#ffffff', '#f3efe6', '#e4ded2'], { alpha:[.7, .95] });
+      spot(sx + u * .9, sy - u * .1, u * .35, ['#3a3a3a', '#555'], { alpha:[.6, .9] });
+    }
+  },
+  9() {                                   // the bridge: water in the gap, grass where it lands, a tree on each far bank
+    const g = GAP * tower.scale, [ax, ay] = toScreen(tower.x - g, FLOOR, 5), [bx] = toScreen(tower.x + g, FLOOR, 5), [cx, cy] = toScreen(tower.x - g, FLOOR, -5), [dx] = toScreen(tower.x + g, FLOOR, -5);
+    fill([[ax, ay], [bx, ay], [dx, cy], [cx, cy]], WATER, { n:9000, angle:.04, len:[10, 26], spread:.2 });
+    fill([[ax, ay], [bx, ay], [dx, cy], [cx, cy]], ['#1f5f8f', '#2a6f9e'], { n:900, angle:.02, len:[14, 34], spread:.12 });
+    for (const [x, z, h] of [[-4.6, -4.5, 3], [4.8, -5, 3.6]]) {
+      const [bx, by] = at(x, 0, z), [, ty] = at(x, h, z), H = by - ty;
+      fill([[bx - H * .04, by], [bx + H * .04, by], [bx + H * .025, by - H * .62], [bx - H * .025, by - H * .62]], ['#5e3f26', '#7d5636', '#3f2a1a'], { n:500, angle:-1.5 });
+      for (let c = 0; c < 16; c++) spot(bx + (prnd() - .5) * H * .7, by - H * (.55 + prnd() * .42), H * (.1 + prnd() * .08), c % 3 ? LEAF : TEAL, { angle:-.7, alpha:[.45, .75] });
+    }
+  },
   6() {                                   // the tree: brown in the trunk, clumps of green and teal round the canopy, grass at its foot
     const S = tower.scale, X = tower.x, at = (x, y) => toScreen(X + x * S, FLOOR + y * S, 0);
     const [bx, by] = at(0, 0), [, ty] = at(0, 3.6), [rx] = at(.95, 0), w = rx - bx;
@@ -463,7 +564,7 @@ renderer.setAnimationLoop(() => {
   water.material.opacity = parted * .8; water.position.x = tower.x; water.scale.x = tower.scale;
   const picking = ease((s3 - .62) / .1) * (1 - ease((shown - .66) / .03));      // once the tower stands, pointing picks the shape
   const now = performance.now() / 1000;
-  const drawn = picking > .5 && drawings[shapeNow] && now - changedAt > MORPH + .5;   // colour it in once the robots have settled
+  const drawn = (picking > .5 || shapeNow === BRIDGE) && drawings[shapeNow] && now - changedAt > MORPH + .5;   // colour it in once the robots have settled
   if (drawn) drawPencil(shapeNow);
   pencil.style.opacity = drawn ? 1 : 0;
   if (picking > .5) {
