@@ -60,7 +60,8 @@
   .card p { margin-top:8px; font-size:15px; line-height:1.4; max-width:none; }
   /* Small print: the details, for the few who read on */
   p.fine { margin-top:12px; font-size:14px; line-height:1.5; color:#7a8186; max-width:44ch; }
-  .hero .copy p.fine { margin-top:18px; margin-left:-10px; padding:8px 10px; border-radius:4px; background:rgba(236,237,234,.86); backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }   /* stays readable when the robots are behind it */
+  .hero .copy p.fine { margin-top:18px; position:relative; isolation:isolate; }
+  .hero .copy p.fine::before { content:''; position:absolute; inset:-14px -22px; z-index:-1; background:rgba(236,237,234,.94); filter:blur(10px); border-radius:24px; }   /* soft paper behind the small print, no hard edge */   /* stays readable when the robots are behind it */
   .start { padding:clamp(64px,10vh,120px) clamp(20px,4vw,56px); border-top:1px solid #d6d8d3; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:clamp(24px,4vw,64px); align-items:center; }
   .start img { width:100%; height:auto; display:block; }
   @media (max-width:799px) { .start { grid-template-columns:1fr; } }
@@ -405,7 +406,8 @@ addEventListener('blur', () => pointing = false);
 let movedAt = 0;
 addEventListener('pointermove', () => movedAt = performance.now());
 setInterval(() => { if (pointing && performance.now() - movedAt > 3000) pointing = false; }, 500);   // some embedded browsers never report the mouse leaving: after 3 s without movement, treat it as gone
-const hovers = matchMedia('(hover: hover)').matches;   // phones have no mouse to leave, so they keep the wandering column
+const hovers = matchMedia('(hover: hover)').matches;
+let overWords = false;   // phones have no mouse to leave, so they keep the wandering column
 
 // no scene background: the page's paper shows through, with the pencil drawing on it
 
@@ -693,6 +695,7 @@ renderer.setAnimationLoop(() => {
     }
   } else flow.set((2.2 + Math.sin(t*.35)*1.2) * camera.aspect, FLOOR, Math.cos(t*.5)*1.5);
   // stays clear of the headline on wide screens, and on the floor in depth
+  overWords = pointing && camera.aspect > 1.2 && flow.x < .2;          // over the headline and form: let the robots settle, don't park a pile mid-screen
   flow.x = Math.max(camera.aspect > 1.2 ? .2 : -10, Math.min(10, flow.x));
   flow.z = Math.max(-3.2, Math.min(3.6, flow.z)); flow.y = FLOOR;
   target.lerp(flow, 1 - Math.exp(-dt * (pointing ? 5 : 1.5)));   // chases, never snaps
@@ -707,7 +710,7 @@ renderer.setAnimationLoop(() => {
 
   bots.forEach((b, i) => {
     const dx = target.x - b.x, dz = target.z - b.z, d = Math.hypot(dx, dz);
-    const want = (pointing || !hovers ? 1 : 0) * Math.exp(-d*d / 5.5) * (1 - ease(s3 / .15));   // the column lets go once you scroll, or the mouse leaves
+    const want = ((pointing && !overWords) || !hovers ? 1 : 0) * Math.exp(-d*d / 5.5) * (1 - ease(s3 / .15));   // the column lets go once you scroll, or the mouse leaves
     const rate = want < b.lift ? 3.5 + b.s * 3 : 2.5 + b.s * 2;                             // falling is quicker than rising, the top comes down first
     b.lift += (want - b.lift) * (1 - Math.exp(-dt * rate));
     const k = Math.min(b.lift * 1.25, 1);
