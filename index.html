@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Microbots</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root { --paper:#ecedea; --ink:#101316; --soft:#555c61; }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { background:var(--paper); color:var(--ink); font-family:"Familjen Grotesk",system-ui,sans-serif; }
+  .hero { position:relative; height:100svh; min-height:620px; overflow:hidden; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:pan-y; }
+  .copy { position:relative; padding:clamp(20px,4vw,56px); max-width:640px; pointer-events:none; }
+  .name { font-size:18px; font-weight:600; margin-bottom:clamp(36px,9vh,96px); }
+  h1 { text-wrap:balance; font-size:clamp(40px,5.6vw,80px); line-height:.98; letter-spacing:-.025em; font-weight:500; }
+  p { margin-top:20px; font-size:19px; line-height:1.45; color:var(--soft); max-width:34ch; }
+  form { margin-top:28px; display:flex; gap:8px; flex-wrap:wrap; pointer-events:auto; }
+  input, button { font:inherit; font-size:16px; height:48px; border-radius:6px; border:1px solid var(--ink); }
+  input { padding:0 14px; width:min(260px,100%); background:transparent; color:var(--ink); }
+  button { padding:0 20px; background:var(--ink); color:var(--paper); cursor:pointer; }
+  input:focus-visible, button:focus-visible { outline:3px solid #0f8f8c; outline-offset:2px; }
+  output { display:block; margin-top:10px; font-size:15px; min-height:20px; }
+  footer { position:absolute; right:20px; bottom:14px; font-size:13px; color:var(--soft); background:var(--paper); padding:4px 8px; border-radius:4px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<main class="hero">
+  <canvas aria-label="One small robot above a floor of many. They rise toward your cursor."></canvas>
+  <div class="copy">
+    <div class="name">Microbots</div>
+    <h1>Small robots that link up and take shape</h1>
+    <p>We're building the software for them first. The hardware comes after.</p>
+    <form>
+      <input type="email" required placeholder="you@email.com" aria-label="Email">
+      <button>Join the waitlist</button>
+    </form>
+    <output aria-live="polite"></output>
+  </div>
+  <footer>Inspired by Big Hero 6</footer>
+</main>
+
+<script>
+  // No backend yet, so say so instead of pretending the email was saved.
+  document.querySelector('form').addEventListener('submit', e => {
+    e.preventDefault();
+    document.querySelector('output').textContent = "The list isn't open yet, so your email wasn't saved.";
+  });
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const canvas = document.querySelector('canvas');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+const scene = new THREE.Scene();
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.fog = new THREE.Fog(0xecedea, 16, 30);
+const camera = new THREE.PerspectiveCamera(32, 1, .1, 100);
+camera.position.set(0, 3.2, 15);
+camera.lookAt(0, .2, 0);
+const key = new THREE.DirectionalLight(0xffffff, 2);
+key.position.set(-4, 8, 6);
+scene.add(key);
+
+// One unit: a ball with a six-sided spike on each side, built along the y axis.
+function unit(detail) {
+  const profile = [[0,.3],[.17,.34],[.44,.66],[.16,1.72],[0,1.74]].map(([r,y]) => new THREE.Vector2(r,y));
+  const spike = new THREE.LatheGeometry(profile, 6).toNonIndexed();
+  spike.computeVertexNormals();
+  const ball = new THREE.SphereGeometry(.38, detail, detail).toNonIndexed();
+  return mergeGeometries([spike, ball, spike.clone().rotateZ(Math.PI)]);
+}
+const skin = new THREE.MeshStandardMaterial({ color:0x15191d, metalness:.85, roughness:.3 });
+
+const hero = new THREE.Mesh(unit(48), skin);
+hero.scale.setScalar(1.25);
+scene.add(hero);
+
+const COLS = 74, ROWS = 30, N = COLS * ROWS, FLOOR = -3;
+const swarm = new THREE.InstancedMesh(unit(10), skin, N);
+swarm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+swarm.frustumCulled = false;
+scene.add(swarm);
+
+const rand = (a,b) => a + Math.random() * (b - a);
+const bots = Array.from({ length:N }, (_, i) => ({
+  x: (i % COLS - COLS/2) * .32 + rand(-.14,.14),
+  z: (Math.floor(i / COLS) - ROWS/2) * .32 + rand(-.14,.14),
+  s: rand(0,1), a: rand(0, Math.PI*2),        // where in the column it sits when it climbs
+  lie: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI/2 + rand(-.3,.3), 0, rand(0, Math.PI*2), 'YXZ')),
+  lift: 0
+}));
+
+const pointer = new THREE.Vector2(), target = new THREE.Vector3(0, FLOOR, 1);
+const ray = new THREE.Raycaster(), floor = new THREE.Plane(new THREE.Vector3(0,1,0), -FLOOR);
+let pointing = false;
+addEventListener('pointermove', e => {
+  const r = canvas.getBoundingClientRect();
+  pointer.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
+  pointing = true;
+});
+document.addEventListener('pointerleave', () => pointing = false);
+
+function resize() {
+  const { clientWidth:w, clientHeight:h } = canvas;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+  const narrow = w < 800;
+  hero.position.set(narrow ? .6 : 3.6, narrow ? -.7 : .9, 0);
+  hero.scale.setScalar(narrow ? .75 : 1.25);
+}
+new ResizeObserver(resize).observe(canvas);
+resize();
+
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const dummy = new THREE.Object3D(), up = new THREE.Quaternion(), flow = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
+const clock = new THREE.Clock();
+
+renderer.setAnimationLoop(() => {
+  const dt = Math.min(clock.getDelta(), .05), t = still ? 0 : clock.elapsedTime;
+
+  if (pointing) { ray.setFromCamera(pointer, camera); ray.ray.intersectPlane(floor, flow) && target.lerp(flow, 1 - Math.exp(-dt*5)); }
+  else target.lerp(flow.set(Math.sin(t*.35)*4.5 + 1.5, FLOOR, Math.cos(t*.5)*1.5), 1 - Math.exp(-dt*1.5));
+
+  hero.rotation.set(.15 - (pointing ? pointer.y*.25 : 0), t*.45, -.62 + (pointing ? pointer.x*.2 : 0), 'ZXY');
+
+  bots.forEach((b, i) => {
+    const dx = target.x - b.x, dz = target.z - b.z, d = Math.hypot(dx, dz);
+    const want = Math.exp(-d*d / 5.5);
+    b.lift += (want - b.lift) * (1 - Math.exp(-dt*(2.5 + b.s*2)));   // eases in, never snaps
+    const k = Math.min(b.lift * 1.25, 1);
+    const h = k * k * b.s * 3.1;                                          // fill the column, not just its surface
+    const r = (.12 + .6 * (1 - b.s) ** 2) * (1 + .1*Math.sin(t*2 + b.s*9));  // wide foot, narrow neck
+    const a = b.a + h*1.7 + t*.5;                                     // twist as it climbs
+    const sway = Math.sin(h*1.4 - t*1.6) * .25 * h/2.5;
+    dummy.position.set(
+      b.x + (target.x + sway + Math.cos(a)*r - b.x) * k,
+      FLOOR + h + Math.sin(b.x*.9 + b.z*.7 + t*1.3)*.05,
+      b.z + (target.z + Math.sin(a)*r - b.z) * k);
+    up.setFromUnitVectors(Y, flow.set(-Math.sin(a)*.8, .7, Math.cos(a)*.8).normalize()); // tip to ball, along the twist
+    dummy.quaternion.slerpQuaternions(b.lie, up, k);
+    dummy.scale.setScalar(.2);
+    dummy.updateMatrix();
+    swarm.setMatrixAt(i, dummy.matrix);
+  });
+  swarm.instanceMatrix.needsUpdate = true;
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
