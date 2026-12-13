@@ -22,7 +22,21 @@
   @media (max-width:799px) { .two { top:6vh; } }
   h1, h2, .name { font-family:Syne,"Hanken Grotesk",sans-serif; text-transform:uppercase; font-weight:400; }   /* free stand-in for PP Neue Machina */
   h2 { text-wrap:balance; font-size:clamp(30px,3.6vw,52px); line-height:1.04; }
-  .name { font-size:17px; font-weight:600; letter-spacing:.04em; margin-bottom:clamp(36px,9vh,96px); }
+  .name { font-size:17px; font-weight:600; letter-spacing:.04em; color:inherit; text-decoration:none; }
+  .gap { height:calc(17px + clamp(36px,9vh,96px)); }
+  /* Top menu: stays put, jumps to each part of the page */
+  .topbar { position:fixed; top:0; left:0; right:0; z-index:5; display:flex; align-items:center; justify-content:space-between; gap:24px;
+         padding:14px clamp(20px,4vw,56px); background:rgba(236,237,234,.82); backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+  .topbar nav { display:flex; align-items:center; gap:clamp(14px,2.2vw,30px); font-size:15px; }
+  .topbar nav a { color:var(--ink); text-decoration:none; cursor:pointer; }
+  .topbar nav a:hover, .topbar nav a:focus-visible { text-decoration:underline; text-underline-offset:4px; }
+  .topbar nav a.join { background:var(--ink); color:var(--paper); padding:9px 14px; border-radius:6px; text-decoration:none; }
+  @media (max-width:640px) { .topbar nav a:not(.join) { display:none; } }
+  /* Closing: the name, one line, the waitlist again */
+  .end { padding:clamp(80px,14vh,160px) clamp(20px,4vw,56px) clamp(56px,10vh,110px); border-top:1px solid #d6d8d3; }
+  .end .mark { font-family:Syne,"Hanken Grotesk",sans-serif; text-transform:uppercase; font-weight:400; font-size:clamp(54px,14.5vw,230px); line-height:.9; letter-spacing:-.01em; }
+  .end p { margin-top:24px; }
+  .foot { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; padding:22px clamp(20px,4vw,56px); border-top:1px solid #d6d8d3; font-size:14px; color:var(--soft); }
   h1 { text-wrap:balance; font-size:clamp(34px,4.3vw,62px); line-height:1.02; }
   p { margin-top:20px; font-size:19px; line-height:1.45; color:var(--soft); max-width:34ch; }
   form { margin-top:28px; display:flex; gap:8px; flex-wrap:wrap; pointer-events:auto; }
@@ -42,7 +56,7 @@
   .card div { padding:16px 18px 20px; }
   .card h3 { font-family:Syne,"Hanken Grotesk",sans-serif; font-weight:400; text-transform:uppercase; font-size:18px; }
   .card p { margin-top:8px; font-size:15px; line-height:1.4; max-width:none; }
-  footer { position:absolute; right:20px; bottom:14px; font-size:13px; color:var(--soft); background:var(--paper); padding:4px 8px; border-radius:4px; }
+  .credit { position:absolute; right:20px; bottom:14px; font-size:13px; color:var(--soft); background:var(--paper); padding:4px 8px; border-radius:4px; }
   /* Loading screen. CSS only, so it keeps moving while the 3D library downloads. */
   #loader { position:fixed; inset:0; z-index:10; background:#000; transition:opacity .8s ease; }
   #loader > * { position:absolute; left:50%; translate:-50% 0; }
@@ -71,12 +85,21 @@
   <p class="word">LOADING</p>
   <div class="bar"><i></i></div>
 </div>
+<header class="topbar">
+  <a class="name" href="#" data-go="0">Microbots</a>
+  <nav aria-label="Sections">
+    <a data-go=".46" href="#">Shapes</a>
+    <a data-go=".95" href="#">Bridges</a>
+    <a href="#space">Space</a>
+    <a class="join" href="#join">Join the waitlist</a>
+  </nav>
+</header>
 <main class="story">
 <div class="hero">
   <canvas id="pencil" aria-hidden="true"></canvas>
   <canvas id="robots" aria-label="One small robot above a floor of many. They rise toward your cursor, then rebuild into a different shape for each part of the screen you point at."></canvas>
   <div class="copy">
-    <div class="name">Microbots</div>
+    <div class="gap"></div>
     <h1>Small robots that link up and take shape</h1>
     <p>We're building the software for them first. The hardware comes after.</p>
     <form>
@@ -94,11 +117,11 @@
     <h2>Bridges, built where you need them</h2>
     <p>Thousands of them link into something strong enough to cross. That is where we are headed.</p>
   </div>
-  <footer>Inspired by Big Hero 6</footer>
+  <div class="credit">Inspired by Big Hero 6</div>
 </div>
 </main>
 
-<section class="space">
+<section class="space" id="space">
   <h2>Packed flat, built in orbit</h2>
   <p class="lead">Launched as a stack of loose robots, they link up where they are needed. MIT has already flown self-assembling tiles on the space station.</p>
   <div class="cards">
@@ -109,6 +132,18 @@
     <article class="card"><img src="img/space-surgery.jpg" alt="Robots passing through one small opening and linking into a slim tool below it" loading="lazy"><div><h3>And back on Earth</h3><p>Tools built inside the body through one small opening.</p></div></article>
   </div>
 </section>
+
+<section class="end" id="join">
+  <div class="mark" aria-hidden="true">Microbots</div>
+  <p>Small robots that link up and take shape. We're building the software first. Join the list to see it happen.</p>
+  <form>
+    <input type="email" name="email" required maxlength="254" placeholder="you@email.com" aria-label="Email">
+    <input class="trap" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+    <button>Join the waitlist</button>
+  </form>
+  <output aria-live="polite"></output>
+</section>
+<footer class="foot"><span>Microbots, 2026</span><span>Inspired by Big Hero 6</span></footer>
 
 <script id="waitlist">
   // Returns the line to show under the form. "On the list" only when the Sheet confirms it.
@@ -137,15 +172,23 @@
 
   // The Google Sheet's web app address (ends in /exec). See waitlist/README.md.
   const WAITLIST_URL = "https://script.google.com/macros/s/AKfycbysWYsAKYcynZskAUnqYfEF6jSsFb0DVNuEgwX332IAq8xyXYr-10AzONWTUhisbL_yOQ/exec";
-  document.querySelector('form').addEventListener('submit', async e => {
+  document.querySelectorAll('form').forEach(f => f.addEventListener('submit', async e => {
     e.preventDefault();
-    const form = e.target, button = form.querySelector('button'), note = document.querySelector('output');
+    const form = e.target, button = form.querySelector('button'), note = form.nextElementSibling;
     button.disabled = true;
     note.textContent = WAITLIST_URL ? "Adding you..." : "";
     note.textContent = await joinWaitlist({ email:form.email.value.trim(), trap:form.website.value, page:location.href }, WAITLIST_URL, window.fetch.bind(window));
     if (note.textContent === "You're on the list.") form.reset();
     button.disabled = false;
-  });
+  }));
+
+  // Menu links into the 3D story jump to a point in its scroll; the rest are normal anchors.
+  document.querySelectorAll('[data-go]').forEach(a => a.addEventListener('click', e => {
+    e.preventDefault();
+    const story = document.querySelector('.story'), f = +a.dataset.go;
+    scrollTo({ top:story.offsetTop + f * (story.offsetHeight - innerHeight), behavior:'smooth' });
+  }));
+  document.documentElement.style.scrollBehavior = 'smooth';
 </script>
 
 <script type="module">
