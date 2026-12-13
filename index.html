@@ -11,7 +11,8 @@
   * { margin:0; padding:0; box-sizing:border-box; }
   body { background:var(--paper); color:var(--ink); font-family:"Familjen Grotesk",system-ui,sans-serif; }
   .hero { position:relative; height:100svh; min-height:620px; overflow:hidden; }
-  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:pan-y; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:pan-y; opacity:0; transition:opacity .8s; }
+  canvas.on { opacity:1; }
   .copy { position:relative; padding:clamp(20px,4vw,56px); max-width:640px; pointer-events:none; }
   .name { font-size:18px; font-weight:600; margin-bottom:clamp(36px,9vh,96px); }
   h1 { text-wrap:balance; font-size:clamp(40px,5.6vw,80px); line-height:.98; letter-spacing:-.025em; font-weight:500; }
@@ -62,7 +63,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const canvas = document.querySelector('canvas');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias:true, alpha:true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
 const scene = new THREE.Scene();
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.fog = new THREE.Fog(0xecedea, 16, 30);
@@ -72,6 +73,16 @@ camera.lookAt(0, .2, 0);
 const key = new THREE.DirectionalLight(0xffffff, 2);
 key.position.set(-4, 8, 6);
 scene.add(key);
+const rim = new THREE.DirectionalLight(0xdfeaff, 1.4);          // from behind, catches the facet edges
+rim.position.set(6, 3, -8);
+scene.add(rim);
+
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+key.castShadow = true;
+key.shadow.mapSize.set(1024, 1024);
+Object.assign(key.shadow.camera, { left:-14, right:14, top:14, bottom:-14, far:40 });
+key.shadow.bias = -.0005;
 
 // One unit: a ball with a six-sided spike on each side, built along the y axis.
 function unit(detail) {
@@ -85,19 +96,33 @@ const skin = new THREE.MeshStandardMaterial({ color:0x15191d, metalness:.85, rou
 
 const hero = new THREE.Mesh(unit(48), skin);
 hero.scale.setScalar(1.25);
+hero.castShadow = hero.receiveShadow = true;
 scene.add(hero);
 
 const COLS = 74, ROWS = 30, N = COLS * ROWS, FLOOR = -3;
-const swarm = new THREE.InstancedMesh(unit(10), skin, N);
+// Each unit gets its own shade, and the darker ones are shinier.
+const varied = skin.clone();
+varied.onBeforeCompile = shader => shader.fragmentShader = shader.fragmentShader.replace(
+  '#include <roughnessmap_fragment>',
+  '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor * vColor.r, .28, .75);');
+const swarm = new THREE.InstancedMesh(unit(6), varied, N);
+swarm.castShadow = swarm.receiveShadow = true;
+const shade = new THREE.Color();
+for (let i = 0; i < N; i++) swarm.setColorAt(i, shade.setScalar(.55 + Math.random() ** 2 * 1.2));
 swarm.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 swarm.frustumCulled = false;
 scene.add(swarm);
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(60, 40), new THREE.ShadowMaterial({ opacity:.5 }));
+ground.rotation.x = -Math.PI/2;
+ground.position.y = FLOOR - .12;
+ground.receiveShadow = true;
+scene.add(ground);
 
 const rand = (a,b) => a + Math.random() * (b - a);
 const bots = Array.from({ length:N }, (_, i) => ({
   x: (i % COLS - COLS/2) * .32 + rand(-.14,.14),
   z: (Math.floor(i / COLS) - ROWS/2) * .32 + rand(-.14,.14),
-  s: rand(0,1), a: rand(0, Math.PI*2),        // where in the column it sits when it climbs
+  s: rand(0,1), a: rand(0, Math.PI*2), size: rand(.16,.245),        // where in the column it sits when it climbs
   lie: new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI/2 + rand(-.3,.3), 0, rand(0, Math.PI*2), 'YXZ')),
   lift: 0
 }));
@@ -112,13 +137,15 @@ addEventListener('pointermove', e => {
 });
 document.addEventListener('pointerleave', () => pointing = false);
 
+scene.background = new THREE.Color(0xecedea);
+
 function resize() {
   const { clientWidth:w, clientHeight:h } = canvas;
   renderer.setSize(w, h, false);
   camera.aspect = w / h;
   camera.updateProjectionMatrix();
   const narrow = w < 800;
-  hero.position.set(narrow ? .6 : 3.6, narrow ? -.7 : .9, 0);
+  hero.position.set(narrow ? .6 : Math.min(3.6, camera.aspect * 2.2), narrow ? -.7 : .9, 0);
   hero.scale.setScalar(narrow ? .75 : 1.25);
 }
 new ResizeObserver(resize).observe(canvas);
@@ -128,11 +155,14 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const dummy = new THREE.Object3D(), up = new THREE.Quaternion(), flow = new THREE.Vector3(), Y = new THREE.Vector3(0,1,0);
 const clock = new THREE.Clock();
 
+await renderer.compileAsync(scene, camera);   // build shaders behind the loading screen, not on the first visible frame
+let frames = 0;
 renderer.setAnimationLoop(() => {
+  if (++frames === 3) canvas.classList.add('on');   // fade in, so the robots don't pop
   const dt = Math.min(clock.getDelta(), .05), t = still ? 0 : clock.elapsedTime;
 
   if (pointing) { ray.setFromCamera(pointer, camera); ray.ray.intersectPlane(floor, flow) && target.lerp(flow, 1 - Math.exp(-dt*5)); }
-  else target.lerp(flow.set(Math.sin(t*.35)*4.5 + 1.5, FLOOR, Math.cos(t*.5)*1.5), 1 - Math.exp(-dt*1.5));
+  else target.lerp(flow.set((2.2 + Math.sin(t*.35)*1.2) * camera.aspect, FLOOR, Math.cos(t*.5)*1.5), 1 - Math.exp(-dt*1.5));
 
   hero.rotation.set(.15 - (pointing ? pointer.y*.25 : 0), t*.45, -.62 + (pointing ? pointer.x*.2 : 0), 'ZXY');
 
@@ -151,7 +181,7 @@ renderer.setAnimationLoop(() => {
       b.z + (target.z + Math.sin(a)*r - b.z) * k);
     up.setFromUnitVectors(Y, flow.set(-Math.sin(a)*.8, .7, Math.cos(a)*.8).normalize()); // tip to ball, along the twist
     dummy.quaternion.slerpQuaternions(b.lie, up, k);
-    dummy.scale.setScalar(.2);
+    dummy.scale.setScalar(b.size);
     dummy.updateMatrix();
     swarm.setMatrixAt(i, dummy.matrix);
   });
