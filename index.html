@@ -398,7 +398,14 @@ addEventListener('pointermove', e => {
   pointer.set((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1);
   pointing = true;
 });
-document.addEventListener('pointerleave', () => pointing = false);
+// pointerleave on document never fires; the root element and window blur do. Mouse gone: the column falls.
+document.documentElement.addEventListener('pointerleave', () => pointing = false);
+document.addEventListener('mouseout', e => { if (!e.relatedTarget) pointing = false; });
+addEventListener('blur', () => pointing = false);
+let movedAt = 0;
+addEventListener('pointermove', () => movedAt = performance.now());
+setInterval(() => { if (pointing && performance.now() - movedAt > 3000) pointing = false; }, 500);   // some embedded browsers never report the mouse leaving: after 3 s without movement, treat it as gone
+const hovers = matchMedia('(hover: hover)').matches;   // phones have no mouse to leave, so they keep the wandering column
 
 // no scene background: the page's paper shows through, with the pencil drawing on it
 
@@ -700,8 +707,9 @@ renderer.setAnimationLoop(() => {
 
   bots.forEach((b, i) => {
     const dx = target.x - b.x, dz = target.z - b.z, d = Math.hypot(dx, dz);
-    const want = Math.exp(-d*d / 5.5) * (1 - ease(s3 / .15));   // the column lets go once you scroll
-    b.lift += (want - b.lift) * (1 - Math.exp(-dt*(2.5 + b.s*2)));   // eases in, never snaps
+    const want = (pointing || !hovers ? 1 : 0) * Math.exp(-d*d / 5.5) * (1 - ease(s3 / .15));   // the column lets go once you scroll, or the mouse leaves
+    const rate = want < b.lift ? 3.5 + b.s * 3 : 2.5 + b.s * 2;                             // falling is quicker than rising, the top comes down first
+    b.lift += (want - b.lift) * (1 - Math.exp(-dt * rate));
     const k = Math.min(b.lift * 1.25, 1);
     const h = k * k * b.s * 3.1;                                          // fill the column, not just its surface
     const r = (.12 + .6 * (1 - b.s) ** 2) * (1 + .1*Math.sin(t*2 + b.s*9));  // wide foot, narrow neck
