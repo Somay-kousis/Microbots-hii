@@ -11,7 +11,7 @@
   :root { --paper:#ecedea; --ink:#101316; --soft:#555c61; }
   * { margin:0; padding:0; box-sizing:border-box; }
   body { background:var(--paper); color:var(--ink); font-family:"Familjen Grotesk",system-ui,sans-serif; }
-  .story { height:340svh; }
+  .story { height:480svh; }
   .hero { position:sticky; top:0; height:100svh; min-height:620px; overflow:hidden; }
   canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:pan-y; opacity:0; transition:opacity .8s; }
   canvas.on { opacity:1; }
@@ -75,6 +75,10 @@
   <div class="copy two">
     <h2>Move your cursor and they build something new</h2>
     <p>Every part of the screen is a different shape. A preview of the software. The robots aren't real yet.</p>
+  </div>
+  <div class="copy two four">
+    <h2>Bridges, built where you need them</h2>
+    <p>Thousands of them link into something strong enough to cross. That is where we are headed.</p>
   </div>
   <footer>Inspired by Big Hero 6</footer>
 </div>
@@ -265,6 +269,31 @@ const lanternSlots = honey(revolve(h => 2.5 * Math.cos((h * 1.55 - .75) * Math.P
 const ringSlots = honey(tube(h => V3(2.6 * Math.cos(2 * Math.PI * h - Math.PI / 2), 3.15 + 2.6 * Math.sin(2 * Math.PI * h - Math.PI / 2), 0), () => .55), 8, 24);
 const humpSlots = honey(tube(h => V3(-3 + 6 * h, 2.5 * Math.sin(2 * Math.PI * h) ** 2 + .1, 0), h => .45 + .3 * Math.cos(4 * Math.PI * h) ** 2), 8, 24);
 
+// Section four: a bridge over a gap in the floor. Flat honeycomb patches, one robot per edge, no wrap.
+function honeyPatch(P, cols, levels) {
+  const nd = (u, l) => P(u / cols, l / (levels * 1.5)), ok = u => u >= 0 && u <= cols, out = [];
+  for (let level = 0; level < levels; level++) for (let i = 0; i <= cols; i++) {
+    const u = i + (level % 2) / 2; if (!ok(u)) continue;
+    const y = level * 1.5, top = nd(u, y + 1);
+    out.push([nd(u, y), top]);
+    if (level < levels - 1) for (const v of [u - .5, u + .5]) if (ok(v)) out.push([top, nd(v, y + 1.5)]);
+  }
+  return out;
+}
+const SPAN = 6.4, deckY = s => .1 + 2.2 * Math.sin(Math.PI * s) ** .8;
+const bridgeSlots = [
+  ...honeyPatch((s, h) => V3(-SPAN / 2 + s * SPAN, deckY(s), -1.3 + h * 2.6), 13, 5),                                  // deck
+  ...honeyPatch((s, h) => V3(-SPAN / 2 + s * SPAN, deckY(s) + h * (.4 + .5 * Math.sin(Math.PI * s)), -1.3), 13, 2),     // rails
+  ...honeyPatch((s, h) => V3(-SPAN / 2 + s * SPAN, deckY(s) + h * (.4 + .5 * Math.sin(Math.PI * s)), 1.3), 13, 2),
+  ...honeyPatch((s, h) => V3(-SPAN / 2 + s * SPAN, deckY(s) - h * (.1 + 1.3 * Math.sin(Math.PI * s)), 0), 13, 3),       // keel
+].map(([a, b]) => ({ at:a.clone().add(b).multiplyScalar(.5),
+  turn:new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0), b.clone().sub(a).normalize()),
+  size:a.distanceTo(b) * 1.04 / 3.48 })).sort((p, q) => Math.abs(q.at.x) - Math.abs(p.at.x));   // from the banks inward
+const GAP = 1.8;                                    // half the width of the gap the floor opens
+let parted = 0;                                     // how far the floor has opened, 0 to 1
+// Where a floor robot at x goes when the floor parts: pushed out of the gap, onto the bank.
+const partX = x => { const d = x - tower.x, g = GAP * tower.scale; return Math.abs(d) >= g ? x : x + Math.sign(d || 1) * (g - Math.abs(d)) * 1.15 * parted; };
+
 const tower = { x:0, scale:1 };
 const spin = new THREE.Quaternion(), place = new THREE.Vector3(), aimed = new THREE.Quaternion();
 const ease = v => { const u = Math.min(1, Math.max(0, v)); return u * u * (3 - 2 * u); };
@@ -299,7 +328,8 @@ resize();
 bots.map((b, i) => [Math.hypot(b.x - tower.x, b.z), b]).sort((p, q) => p[0] - q[0]).slice(0, links.length)
   .forEach(([, b], i) => b.link = links[i]);
 const builders = bots.filter(b => b.link).sort((p, q) => p.link.when - q.link.when);
-const shapes = [builders.map(b => b.link), archSlots, domeSlots, spireSlots, ringSlots, vaseSlots, treeSlots, lanternSlots, humpSlots];
+const shapes = [builders.map(b => b.link), archSlots, domeSlots, spireSlots, ringSlots, vaseSlots, treeSlots, lanternSlots, humpSlots, bridgeSlots];
+const BRIDGE = 9, still0 = new THREE.Quaternion();
 const GRID = [8, 4, 7, 1, 0, 2, 5, 6, 3];
 const FLAT = new Set([1, 4, 8]);                    // arch, ring, double arch: flat shapes sway to face you instead of spinning edge-on
 const swing = new THREE.Quaternion();        // which shape each of the nine screen regions builds; the tower sits in the middle
@@ -315,8 +345,8 @@ const MORPH = .8;
 // Where robot b sits in shape n, written into dummy. Robots a shape has no edge for wait on the floor.
 function poseIn(b, n) {
   const sl = shapes[n][b.m.k];
-  if (!sl) { dummy.position.set(b.x, FLOOR, b.z); dummy.quaternion.copy(b.lie); dummy.scale.setScalar(b.size); return; }
-  const turn = FLAT.has(n) ? swing : spin;
+  if (!sl) { dummy.position.set(partX(b.x), FLOOR, b.z); dummy.quaternion.copy(b.lie); dummy.scale.setScalar(b.size); return; }
+  const turn = n === BRIDGE ? still0 : FLAT.has(n) ? swing : spin;
   dummy.position.copy(sl.at).multiplyScalar(tower.scale).applyQuaternion(turn);
   dummy.position.x += tower.x; dummy.position.y += FLOOR;
   dummy.quaternion.multiplyQuaternions(turn, sl.turn);
@@ -338,7 +368,9 @@ function poseMorph(b, now) {
 }
 
 const story = document.querySelector('.story'), stage = document.querySelector('.hero');
-const first = document.querySelector('.copy'), second = document.querySelector('.two');
+const first = document.querySelector('.copy'), second = document.querySelector('.two:not(.four)'), fourth = document.querySelector('.four');
+const water = new THREE.Mesh(new THREE.PlaneGeometry(GAP * 2, 14), new THREE.MeshStandardMaterial({ color:0xc2c9cb, roughness:.25, transparent:true, opacity:0 }));
+water.rotation.x = -Math.PI / 2; water.position.y = FLOOR - .1; water.receiveShadow = true; scene.add(water);
 let shown = 0;                                   // how far through the story we are, 0 to 1, smoothed
 
 const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -353,17 +385,21 @@ renderer.setAnimationLoop(() => {
 
   const scrolled = Math.min(1, Math.max(0, -story.getBoundingClientRect().top / (story.offsetHeight - stage.offsetHeight)));
   shown += (scrolled - shown) * (1 - Math.exp(-dt*7));
-  first.style.opacity = 1 - ease(shown / .18);
-  first.style.visibility = shown > .18 ? 'hidden' : 'visible';
-  second.style.opacity = ease((shown - .2) / .2);
-  const picking = ease((shown - .62) / .1);      // once the tower stands, pointing picks the shape
+  const s3 = Math.min(1, shown / .63);           // sections one to three use the first part of the scroll
+  parted = ease((shown - .7) / .14);             // section four: the floor opens and they bridge it
+  first.style.opacity = 1 - ease(s3 / .18);
+  first.style.visibility = s3 > .18 ? 'hidden' : 'visible';
+  second.style.opacity = ease((s3 - .62) / .1) * (1 - ease((shown - .66) / .05));   // same moment picking switches on, so the promise is never early
+  fourth.style.opacity = ease((shown - .74) / .06);
+  water.material.opacity = parted * .8; water.position.x = tower.x; water.scale.x = tower.scale;
+  const picking = ease((s3 - .62) / .1) * (1 - ease((shown - .66) / .03));      // once the tower stands, pointing picks the shape
   const now = performance.now() / 1000;
   if (picking > .5) {
     const cell = v => v < -1/3 ? 0 : v < 1/3 ? 1 : 2;
     const region = GRID[(2 - cell(pointer.y)) * 3 + cell(pointer.x)];
     if (now - lastMove > 5) { if (now > nextAuto) { wantShape = (shapeNow + 1 + Math.floor(Math.random() * 8)) % 9; wantSince = now - 1; nextAuto = now + 4; } }
     else if (region !== wantShape) { wantShape = region; wantSince = now; }
-  } else { wantShape = 0; wantSince = now - 1; nextAuto = now + 3; }   // the tower holds a moment before anything changes
+  } else { wantShape = shown > .68 ? BRIDGE : 0; wantSince = now - 1; nextAuto = now + 3; }   // the tower holds a moment before anything changes
   if (wantShape !== shapeNow && now - wantSince > .2) {      // a short pause, so the edge between regions doesn't flicker
     for (const b of builders) {
       poseMorph(b, now);
@@ -373,7 +409,7 @@ renderer.setAnimationLoop(() => {
     shapeNow = wantShape;
     nextAuto = Math.max(nextAuto, now + 4);
   }
-  spin.setFromAxisAngle(Y, t*.12 + shown*1.6);
+  spin.setFromAxisAngle(Y, t*.12 + s3*1.6);
   swing.setFromAxisAngle(Y, -.3 + Math.sin(t * .3) * .4);
 
   if (pointing) {
@@ -389,7 +425,7 @@ renderer.setAnimationLoop(() => {
 
   hero.rotation.set(.15 - (pointing ? pointer.y*.25 : 0), t*.45, -.62 + (pointing ? pointer.x*.2 : 0), 'ZXY');
 
-  const leave = ease(shown / .3);               // the big one flies up and out
+  const leave = ease(s3 / .3);               // the big one flies up and out
   hero.position.copy(hero.userData.home);
   hero.position.y += leave * 8;
   hero.visible = leave < .98;
@@ -397,22 +433,23 @@ renderer.setAnimationLoop(() => {
 
   bots.forEach((b, i) => {
     const dx = target.x - b.x, dz = target.z - b.z, d = Math.hypot(dx, dz);
-    const want = Math.exp(-d*d / 5.5) * (1 - ease(shown / .15));   // the column lets go once you scroll
+    const want = Math.exp(-d*d / 5.5) * (1 - ease(s3 / .15));   // the column lets go once you scroll
     b.lift += (want - b.lift) * (1 - Math.exp(-dt*(2.5 + b.s*2)));   // eases in, never snaps
     const k = Math.min(b.lift * 1.25, 1);
     const h = k * k * b.s * 3.1;                                          // fill the column, not just its surface
     const r = (.12 + .6 * (1 - b.s) ** 2) * (1 + .1*Math.sin(t*2 + b.s*9));  // wide foot, narrow neck
     const a = b.a + h*1.7 + t*.5;                                     // twist as it climbs
     const sway = Math.sin(h*1.4 - t*1.6) * .25 * h/2.5;
+    const bx = partX(b.x);
     dummy.position.set(
-      b.x + (target.x + sway + Math.cos(a)*r - b.x) * k,
-      FLOOR + h + Math.sin(b.x*.9 + b.z*.7 + t*1.3)*.03,
+      bx + (target.x + sway + Math.cos(a)*r - bx) * k,
+      FLOOR + h + Math.sin(b.x*.9 + b.z*.7 + t*1.3)*.03 + (bx !== b.x ? .08 * parted : 0),
       b.z + (target.z + Math.sin(a)*r - b.z) * k);
     up.setFromUnitVectors(Y, flow.set(-Math.sin(a)*.8, .7, Math.cos(a)*.8).normalize()); // tip to ball, along the twist
     dummy.quaternion.slerpQuaternions(b.lie, up, k);
     dummy.scale.setScalar(b.size);
     if (b.link) {
-      const p = ease((shown * 1.25 - .06 - b.link.when) / .26);
+      const p = ease((s3 * 1.25 - .06 - b.link.when) / .26);
       if (p > 0) {
         place.copy(b.link.at).multiplyScalar(tower.scale).applyQuaternion(spin);
         place.x += tower.x; place.y += FLOOR;
